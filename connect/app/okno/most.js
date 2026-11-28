@@ -57,6 +57,8 @@
       autostart: function (wl) { return wywolaj('autostart', [!!wl]); },
       ostatnie: function () { return wywolaj('ostatnie'); },
       zapiszOstatnie: function (lista) { return wywolaj('ostatnie-zapisz', [lista]); },
+      // tylko okno bez WebRTC (Linux, WebKitGTK): łączenie na connect.livepl.eu w przeglądarce
+      przegladarka: function (id) { wyslij('przegladarka', [String(id || '')]); },
       okno: function (co) { wyslij('okno', [String(co)]); }
     });
   } else {

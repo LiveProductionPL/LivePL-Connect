@@ -11,6 +11,7 @@ out/
 *-out.txt
 *-err.txt
 connect/server/server
+wydanie-linux/
 
 # wdrożenie na serwer Live Production (opis serwera produkcyjnego; zostaje tylko lokalnie)
 connect/deploy/

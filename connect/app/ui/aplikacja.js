@@ -195,6 +195,14 @@ function trwaLaczenie(tak) {
 function polacz(id, haslo) {
   if (ws || pc) return;
   if (id.length !== 9) { $('.pole-id').classList.add('zle'); komunikat('Wpisz 9-cyfrowe ID partnera.', true); $('#rid').focus(); return; }
+  // Okno bez WebRTC (Linux: WebKitGTK z systemu) łączy przez connect.livepl.eu w przeglądarce. Hasła nie
+  // przekazujemy w adresie: partner poda je tam jeszcze raz.
+  if (typeof window.RTCPeerConnection !== 'function' && L.przegladarka) {
+    if (S.id && id === cyfry(S.id)) { $('.pole-id').classList.add('zle'); komunikat('To ID tego komputera. Wpisz ID partnera.', true); return; }
+    L.przegladarka(id);
+    komunikat('Otwieram connect.livepl.eu w przeglądarce. Wpisz tam hasło partnera i kliknij „Połącz”.');
+    return;
+  }
   if (!haslo) { $('.pole-haslo').classList.add('zle'); komunikat('Wpisz hasło, które widzi partner.', true); $('#pw').focus(); return; }
   if (S.id && id === cyfry(S.id)) { $('.pole-id').classList.add('zle'); komunikat('To ID tego komputera. Wpisz ID partnera.', true); return; }
 
@@ -465,7 +473,8 @@ $('#stale-usun').addEventListener('click', async () => {
 $('#ust-autostart').addEventListener('change', async (e) => {
   const w = await L.autostart(e.target.checked);
   S = { ...S, ...w };
-  toast(w.autostart ? 'LivePL Connect uruchomi się razem z Windows' : 'LivePL Connect nie będzie startował z Windows');
+  const zSystemem = window.LPC_SYSTEM === 'linux' ? 'z systemem' : 'z Windows';
+  toast(w.autostart ? 'LivePL Connect uruchomi się razem ' + zSystemem : 'LivePL Connect nie będzie startował ' + zSystemem);
 });
 $('#info-stale').addEventListener('click', () => otworzUstawienia(true));
 const zamknijUstawienia = () => { $('#ustawienia').hidden = true; };

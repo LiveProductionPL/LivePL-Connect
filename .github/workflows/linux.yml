@@ -1,0 +1,126 @@
+# LivePL Connect na Linuxa: testy, pakiet .deb i plik AppImage na Ubuntu GitHuba, potem próba:
+# instalacja .deb, okno programu, połączenie testowego kontrolera przez lokalny serwer pośredniczący
+# (obraz ekranu, ruch myszy i wpisany tekst przez XTest pod X11) i zrzuty ekranu.
+# Wayland (zgoda systemu na udostępnienie ekranu) wymaga prawdziwego pulpitu, więc tu go nie ma.
+# Pliki: artefakt „livepl-connect-linux-<wersja>”, zrzuty i dzienniki: „livepl-connect-linux-proba-<wersja>”.
+name: LivePL Connect na Linuxa
+
+on:
+  push:
+    branches: [linux]
+    paths: ['connect/**', '.github/workflows/linux.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: connect/host/go.sum
+
+      - name: Narzędzia
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq squashfs-tools xvfb imagemagick dbus-x11 fuse3 openbox xdotool xterm \
+            python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-ayatanaappindicator3-0.1 \
+            gstreamer1.0-tools gstreamer1.0-pipewire gstreamer1.0-plugins-good libnotify-bin > /dev/null
+
+      - name: Testy pomocnika (Go)
+        working-directory: connect/host
+        run: go vet ./... && go test ./...
+
+      - name: Testy okna (Python; stałe hasło z Pythona przyjmuje pomocnik w Go)
+        run: python3 connect/linux/test_livepl_connect.py --go
+
+      - name: Budowa .deb i AppImage
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/runtime-x86_64" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime-x86_64" bash connect/linux/zbuduj.sh
+
+      - name: Wersja
+        id: wersja
+        run: echo "wersja=$(python3 -c "import json; print(json.load(open('connect/app/package.json'))['version'])")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: livepl-connect-linux-${{ steps.wersja.outputs.wersja }}
+          path: wydanie-linux/*
+          retention-days: 30
+
+      - name: Próba (połączenie i zrzuty ekranu)
+        continue-on-error: true
+        run: |
+          set -x
+          P=$PWD/wydanie-proba; mkdir -p $P
+          zrzut() { import -display :99 -window root "$P/$1.png" || echo "bez zrzutu $1" >> $P/stan.txt; }
+          Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
+          export DISPLAY=:99 XDG_SESSION_TYPE=x11 LANG=C.UTF-8
+          export XDG_RUNTIME_DIR=$RUNNER_TEMP/run; mkdir -p -m 700 $XDG_RUNTIME_DIR
+          eval "$(dbus-launch --sh-syntax)"
+          openbox > /dev/null 2>&1 &
+          sleep 2
+
+          # lokalny serwer pośredniczący i kontroler testowy
+          (cd connect/server && go build -o $RUNNER_TEMP/serwer .)
+          (cd connect/host && go build -o $RUNNER_TEMP/kontroler ./narzedzia/kontroler-testowy)
+          CONNECT_ADDR=127.0.0.1:7000 $RUNNER_TEMP/serwer > $P/dziennik-serwer.txt 2>&1 &
+          sleep 1
+
+          sudo apt-get install -y -qq ./wydanie-linux/livepl-connect_*_amd64.deb > $P/instalacja.txt 2>&1 || echo "instalacja .deb NIEUDANA" >> $P/stan.txt
+          echo "wersja: $(livepl-connect --wersja)" >> $P/stan.txt
+
+          # osobne ustawienia ze stałym hasłem (ten sam format co w Windows), serwer lokalny
+          export LPC_DANE=$RUNNER_TEMP/dane CONNECT_SERVER=ws://127.0.0.1:7000/ws
+          mkdir -p $LPC_DANE
+          python3 -c "import sys, json; sys.path.insert(0, '/usr/lib/livepl-connect'); import livepl_connect as l; s = l.skrot_hasla('TestoweHaslo123'); s['ustawiono'] = 'test'; json.dump({'staleHaslo': s}, open('$LPC_DANE/ustawienia.json', 'w'))"
+
+          # 1. okno programu
+          livepl-connect > $P/dziennik-okno.txt 2>&1 &
+          sleep 10; zrzut 1-okno
+          ls -l $XDG_RUNTIME_DIR >> $P/stan.txt
+
+          # 2. kontroler łączy się stałym hasłem: klatka obrazu, ruch myszy, tekst do terminala
+          xterm -u8 -geometry 70x8+650+520 -e sh -c "cat > $RUNNER_TEMP/wpisane.txt" &
+          sleep 3
+          $RUNNER_TEMP/kontroler -server ws://127.0.0.1:7000/ws -idfile "$XDG_RUNTIME_DIR/livepl-connect-*.json" \
+            -haslo TestoweHaslo123 -out $P/2-klatka-u-kontrolera.jpg -mysz 0.25,0.75 -tekst "Zażółć gęślą jaźń" -czas 60s \
+            > $P/kontroler.txt 2>&1 || echo "kontroler: BŁĄD" >> $P/stan.txt
+          sleep 1
+          echo "mysz po ruchu (oczekiwane ok. x=319 y=599): $(xdotool getmouselocation)" >> $P/stan.txt
+          zrzut 3-po-sterowaniu
+          pkill -f "cat > $RUNNER_TEMP/wpisane.txt" || true; sleep 1
+          echo "wpisane w terminalu: $(cat $RUNNER_TEMP/wpisane.txt 2>/dev/null)" >> $P/stan.txt
+
+          # 3. złe hasło jest odrzucone
+          $RUNNER_TEMP/kontroler -server ws://127.0.0.1:7000/ws -idfile "$XDG_RUNTIME_DIR/livepl-connect-*.json" \
+            -haslo ZleHaslo -out /dev/null -czas 15s > $P/kontroler-zle-haslo.txt 2>&1 && echo "złe hasło: PRZYJĘTE (błąd)" >> $P/stan.txt || echo "złe hasło: odrzucone" >> $P/stan.txt
+          pkill -f livepl_connect.py || true; sleep 2
+
+          # 4. AppImage: okno i wpis w menu programów
+          A=$(ls wydanie-linux/*.AppImage); chmod +x "$A"
+          LPC_DANE=$RUNNER_TEMP/dane-appimage "$A" > $P/dziennik-appimage.txt 2>&1 &
+          sleep 10; zrzut 4-appimage
+          pkill -f livepl_connect.py || true
+          ls -l ~/.local/share/applications/eu.livepl.connect.desktop >> $P/stan.txt 2>&1
+          cp -r $LPC_DANE/lokalne/dziennik.txt $P/dziennik-programu.txt 2>/dev/null || true
+          cat $P/stan.txt $P/kontroler.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: livepl-connect-linux-proba-${{ steps.wersja.outputs.wersja }}
+          path: wydanie-proba
+          retention-days: 14
+          if-no-files-found: ignore

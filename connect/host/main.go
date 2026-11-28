@@ -6,13 +6,11 @@
 package main
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"image/jpeg"
 	"log"
 	"os"
 	"os/exec"
@@ -72,6 +70,7 @@ func main() {
 	stun := flag.String("stun", "", "comma-separated STUN/TURN URLs (needed across the internet)")
 	idf := flag.String("idfile", "", "write {id,pass} JSON here once registered (used by the desktop app)")
 	wantID := flag.String("id", "", "preferred 9-digit ID, kept across restarts (the server grants it if free)")
+	flag.StringVar(&portalTokenFile, "portaltoken", "", "Linux under Wayland: file that keeps the screen-sharing permission between sessions")
 	flag.Parse()
 	idFile = *idf
 	if len(*wantID) == 9 && strings.Trim(*wantID, "0123456789") == "" {
@@ -341,16 +340,12 @@ func (s *session) captureLoop(dc *webrtc.DataChannel) {
 			if dc.BufferedAmount() > bufferedLimit {
 				continue
 			}
-			img, err := CaptureScreen()
+			frame, err := captureJPEG()
 			if err != nil {
 				continue
 			}
-			var buf bytes.Buffer
-			if jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}) != nil {
-				continue
-			}
 			frameID++
-			sendFramed(dc, frameID, buf.Bytes())
+			sendFramed(dc, frameID, frame)
 		}
 	}
 }

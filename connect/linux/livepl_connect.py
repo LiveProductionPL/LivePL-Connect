@@ -268,7 +268,10 @@ def main():
             gi.require_version('WebKit2', '4.1')
         except ValueError:
             gi.require_version('WebKit2', '4.0')
-        from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
+        from gi.repository import GLib
+        GLib.set_prgname('livepl-connect')  # WM_CLASS pod X11 (StartupWMClass w pliku .desktop)
+        GLib.set_application_name(APP_NAME)
+        from gi.repository import Gdk, Gio, Gtk, WebKit2
     except (ImportError, ValueError) as e:
         tekst = ('LivePL Connect potrzebuje GTK 3 i WebKitGTK z systemu (pakiety python3-gi, gir1.2-gtk-3.0 '
                  'i gir1.2-webkit2-4.1). Szczegóły: %s' % e)
@@ -350,7 +353,6 @@ class Aplikacja:
         ikona = os.path.join(FOLDER, 'assets', 'icon.png')
         if os.path.exists(ikona):
             okno.set_icon_from_file(ikona)
-        okno.set_wmclass('livepl-connect', APP_NAME)
         # pasek tytułu rysuje strona (jak w Windows); pusty pasek GTK daje okno z cieniem i zmianą rozmiaru
         pasek = Gtk.Box()
         pasek.set_name('lpc-pasek')

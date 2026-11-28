@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -54,8 +55,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("serwer: %v", err)
 	}
+	var wsMu sync.Mutex // kandydaci ICE przychodzą z innych wątków niż odpowiedź
 	wyslij := func(m msg) {
 		b, _ := json.Marshal(m)
+		wsMu.Lock()
+		defer wsMu.Unlock()
 		if err := ws.WriteMessage(websocket.TextMessage, b); err != nil {
 			log.Fatalf("wysyłanie: %v", err)
 		}

@@ -10,7 +10,8 @@ połączenie wymaga hasła z komputera, z którym się łączysz.
 | Folder | Co to |
 |---|---|
 | `connect/app` | program na Windows (C# i WebView2, bez Electrona): `okno/` program i instalator, `ui/` strony okien, `narzedzia/` budowanie |
-| `connect/host` | pomocnik `host.exe` w Go: ekran, myszka, klawiatura, hasła (`go test ./...`) |
+| `connect/host` | pomocnik `host.exe` w Go: ekran, myszka, klawiatura, hasła (`go test ./...`); na Linuxie `livepl-connect-host` |
+| `connect/linux` | program na Linuxa: okno w Pythonie z GTK i WebKitGTK, budowanie `.deb` i AppImage, próba Waylanda |
 | `connect/server` | serwer pośredniczący (Go) i strona telefonu `server/web` |
 
 ## Autor i licencja
@@ -74,6 +75,34 @@ i prawdziwych skrótów: `--cel=<folder>`.
 
 Sumy liczone są z gotowego instalatora. Jeśli coś zmienia plik po zbudowaniu (np. podpis), musi się to
 stać przed obliczeniem sum, inaczej Connecty odrzucą aktualizację.
+
+## LivePL Connect na Linuxa (od 0.6.3)
+
+Okno to `connect/linux/livepl_connect.py`: Python 3 z GTK 3 i WebKitGTK z systemu. Wyświetla te same strony
+(`connect/app/ui`) i daje im te same wywołania (`connect/app/okno/most.js`) co program na Windows. Ustawienia są
+w `~/.config/LivePL Connect/ustawienia.json`, w tym samym układzie co w Windows (ID, klucz ID, stałe hasło,
+serwer, autostart, ostatnie połączenia). Pomocnik to ten sam kod w Go (`connect/host`):
+- pod **X11** ekran czyta przez X11, a mysz i klawiaturę daje przez XTest. Dowolny tekst, także z polskimi
+  literami, wpisuje przez chwilowo wolne klawisze (`x11_linux.go`);
+- pod **Waylandem** (Ubuntu 22.04+, Fedora, KDE) prosi portal pulpitu o sesję „zdalnego pulpitu”
+  (`wayland_linux.go`). System pyta wtedy osobę przy komputerze o zgodę. Obraz przychodzi przez PipeWire i
+  GStreamer (`gst-launch-1.0 pipewiresrc`), a mysz i klawiatura idą przez portal. Zgoda zostaje zapamiętana
+  w `~/.config/LivePL Connect/portal-token`. Na nowszych pulpitach (GNOME 46+, KDE 6) kolejne połączenia
+  nie pytają.
+
+WebKitGTK zwykle nie ma WebRTC, więc łączenie **z** Linuxa do innego komputera otwiera connect.livepl.eu
+w przeglądarce.
+
+Budowanie i próba są na Ubuntu GitHuba (`.github/workflows/linux.yml`, gałąź `linux` albo ręcznie):
+- `connect/linux/zbuduj.sh` robi `livepl-connect_<wersja>_amd64.deb` i `LivePL-Connect-<wersja>-x86_64.AppImage`
+  w `wydanie-linux/`;
+- próba instaluje `.deb`, łączy kontroler testowy (`connect/host/narzedzia/kontroler-testowy`) przez lokalny
+  serwer i sprawdza obraz, mysz, tekst, stałe hasło i złe hasło;
+- `connect/linux/proba-wayland` sprawdza drogę Waylanda bez pulpitu: PipeWire z obrazem testowym i atrapa portalu,
+  która sama się zgadza.
+
+Na Linuxie program sam się nie aktualizuje. Nowszą wersję pokazuje, gdy w `wersja.json` na serwerze
+aktualizacji jest pole `"linux": {"wersja": "…", "opis": "…"}`, a „Aktualizuj” otwiera app.livepl.eu.
 
 ## Serwer pośredniczący
 

@@ -88,20 +88,30 @@ jobs:
 
           # 1. okno programu
           livepl-connect > $P/dziennik-okno.txt 2>&1 &
-          sleep 10; zrzut 1-okno
-          ls -l $XDG_RUNTIME_DIR >> $P/stan.txt
+          timeout 40 xdotool search --sync --onlyvisible --name "LivePL Connect" > /dev/null || echo "okno: nie pojawiło się w 40 s" >> $P/stan.txt
+          sleep 4; zrzut 1-okno
 
-          # 2. kontroler łączy się stałym hasłem: klatka obrazu, ruch myszy, tekst do terminala
-          xterm -u8 -geometry 70x8+650+520 -e sh -c "cat > $RUNNER_TEMP/wpisane.txt" &
-          sleep 3
+          # 2. kontroler łączy się stałym hasłem: klatka obrazu, ruch myszy, tekst do pola tekstowego (GTK)
+          cat > $RUNNER_TEMP/pole.py <<'PY'
+          import sys, gi
+          gi.require_version('Gtk', '3.0')
+          from gi.repository import Gtk
+          w = Gtk.Window(title='Pole testowe'); e = Gtk.Entry(); e.set_width_chars(40); w.add(e)
+          def zapisz(_e):
+              open(sys.argv[1], 'w', encoding='utf-8').write(e.get_text()); Gtk.main_quit()
+          e.connect('activate', zapisz); w.move(650, 560); w.show_all(); w.present(); Gtk.main()
+          PY
+          python3 $RUNNER_TEMP/pole.py $RUNNER_TEMP/wpisane.txt > $P/dziennik-pole.txt 2>&1 &
+          timeout 20 xdotool search --sync --onlyvisible --name "Pole testowe" windowactivate --sync > /dev/null 2>&1 || echo "pole testowe: brak okna" >> $P/stan.txt
+          sleep 1
           $RUNNER_TEMP/kontroler -server ws://127.0.0.1:7000/ws -idfile "$XDG_RUNTIME_DIR/livepl-connect-*.json" \
             -haslo TestoweHaslo123 -out $P/2-klatka-u-kontrolera.jpg -mysz 0.25,0.75 -tekst "Zażółć gęślą jaźń" -czas 60s \
             > $P/kontroler.txt 2>&1 || echo "kontroler: BŁĄD" >> $P/stan.txt
           sleep 1
           echo "mysz po ruchu (oczekiwane ok. x=319 y=599): $(xdotool getmouselocation)" >> $P/stan.txt
           zrzut 3-po-sterowaniu
-          pkill -f "cat > $RUNNER_TEMP/wpisane.txt" || true; sleep 1
-          echo "wpisane w terminalu: $(cat $RUNNER_TEMP/wpisane.txt 2>/dev/null)" >> $P/stan.txt
+          echo "wpisane w polu: $(cat $RUNNER_TEMP/wpisane.txt 2>/dev/null)" >> $P/stan.txt
+          pkill -f pole.py || true
 
           # 3. złe hasło jest odrzucone
           $RUNNER_TEMP/kontroler -server ws://127.0.0.1:7000/ws -idfile "$XDG_RUNTIME_DIR/livepl-connect-*.json" \
@@ -111,7 +121,8 @@ jobs:
           # 4. AppImage: okno i wpis w menu programów
           A=$(ls wydanie-linux/*.AppImage); chmod +x "$A"
           LPC_DANE=$RUNNER_TEMP/dane-appimage "$A" > $P/dziennik-appimage.txt 2>&1 &
-          sleep 10; zrzut 4-appimage
+          timeout 40 xdotool search --sync --onlyvisible --name "LivePL Connect" > /dev/null || echo "AppImage: okno nie pojawiło się w 40 s" >> $P/stan.txt
+          sleep 4; zrzut 4-appimage
           pkill -f livepl_connect.py || true
           ls -l ~/.local/share/applications/eu.livepl.connect.desktop >> $P/stan.txt 2>&1
           cp -r $LPC_DANE/lokalne/dziennik.txt $P/dziennik-programu.txt 2>/dev/null || true

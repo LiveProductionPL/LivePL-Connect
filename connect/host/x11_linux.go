@@ -21,7 +21,7 @@ var (
 	xConn   *xgb.Conn
 	xRoot   xproto.Window
 	xFailed time.Time
-	xSpare  xproto.Keycode // keycode with no symbols, borrowed for typing any character
+	xSpares []xproto.Keycode // keycodes with no symbols, borrowed for typing any character
 )
 
 // x11 returns the X connection, opened on first use (and again after an error, at most every 5 s).
@@ -58,7 +58,7 @@ func x11Fake(typ, detail byte, x, y int16) {
 		log.Printf("X11 input: %v", err)
 		xConn.Close()
 		xConn = nil
-		xSpare = 0
+		xSpares = nil
 	}
 }
 
@@ -112,8 +112,9 @@ func x11Key(vk int, down bool) {
 	x11Fake(pressOrRelease(down, xproto.KeyPress, xproto.KeyRelease), byte(code+8), 0, 0)
 }
 
-// x11Type types any text (Polish letters from a phone keyboard too): for each character it puts
-// that character on a spare key for a moment and presses it, like xdotool does.
+// x11Type types any text (Polish letters from a phone keyboard too): each character goes for a moment
+// on a spare key, which is then pressed, like xdotool does. Consecutive characters use different spare
+// keys, so a window that reads a key a little later still sees the right letter on it.
 func x11Type(s string) {
 	xMu.Lock()
 	defer xMu.Unlock()
@@ -121,43 +122,51 @@ func x11Type(s string) {
 	if c == nil {
 		return
 	}
-	spare := x11SpareKey(c)
-	if spare == 0 {
+	spares := x11SpareKeys(c)
+	if len(spares) == 0 {
 		return
 	}
+	used := map[xproto.Keycode]bool{}
+	n := 0
 	for _, r := range s {
 		if r == '\r' {
 			continue
 		}
+		k := spares[n%len(spares)]
+		n++
 		ks := xproto.Keysym(runeKeysym(r))
-		if xproto.ChangeKeyboardMappingChecked(c, 1, spare, 2, []xproto.Keysym{ks, ks}).Check() != nil {
-			return
+		if xproto.ChangeKeyboardMappingChecked(c, 1, k, 2, []xproto.Keysym{ks, ks}).Check() != nil {
+			break
 		}
+		used[k] = true
 		_, _ = xproto.GetInputFocus(c).Reply() // the server has the new mapping before the key arrives
-		time.Sleep(8 * time.Millisecond)
-		x11Fake(xproto.KeyPress, byte(spare), 0, 0)
-		x11Fake(xproto.KeyRelease, byte(spare), 0, 0)
+		time.Sleep(12 * time.Millisecond)
+		x11Fake(xproto.KeyPress, byte(k), 0, 0)
+		x11Fake(xproto.KeyRelease, byte(k), 0, 0)
 		if xConn == nil {
 			return
 		}
+		time.Sleep(12 * time.Millisecond)
 	}
-	time.Sleep(30 * time.Millisecond)
-	_ = xproto.ChangeKeyboardMappingChecked(c, 1, spare, 2, []xproto.Keysym{0, 0}).Check()
+	time.Sleep(200 * time.Millisecond)
+	for k := range used {
+		_ = xproto.ChangeKeyboardMappingChecked(c, 1, k, 2, []xproto.Keysym{0, 0}).Check()
+	}
 }
 
-// x11SpareKey finds a keycode without any symbol (the highest one, as xdotool does).
-func x11SpareKey(c *xgb.Conn) xproto.Keycode {
-	if xSpare != 0 {
-		return xSpare
+// x11SpareKeys finds up to 8 keycodes without any symbol (from the highest, as xdotool does).
+func x11SpareKeys(c *xgb.Conn) []xproto.Keycode {
+	if len(xSpares) > 0 {
+		return xSpares
 	}
 	setup := xproto.Setup(c)
 	min, max := setup.MinKeycode, setup.MaxKeycode
 	m, err := xproto.GetKeyboardMapping(c, min, byte(int(max)-int(min)+1)).Reply()
 	if err != nil || m.KeysymsPerKeycode == 0 {
-		return 0
+		return nil
 	}
 	per := int(m.KeysymsPerKeycode)
-	for k := int(max); k >= int(min); k-- {
+	for k := int(max); k >= int(min) && len(xSpares) < 8; k-- {
 		i := (k - int(min)) * per
 		if i+per > len(m.Keysyms) {
 			continue
@@ -170,12 +179,13 @@ func x11SpareKey(c *xgb.Conn) xproto.Keycode {
 			}
 		}
 		if empty {
-			xSpare = xproto.Keycode(k)
-			return xSpare
+			xSpares = append(xSpares, xproto.Keycode(k))
 		}
 	}
-	log.Printf("X11 input: no free keycode for typing text")
-	return 0
+	if len(xSpares) == 0 {
+		log.Printf("X11 input: no free keycode for typing text")
+	}
+	return xSpares
 }
 
 func pressOrRelease(down bool, press, release byte) byte {
